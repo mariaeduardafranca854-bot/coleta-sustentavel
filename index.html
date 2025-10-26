@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coleta Sustentável — Mapa + Admin</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<!-- Leaflet Routing Machine CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+
+<style>
+  :root{
+    --verde:#2f7a2f; --verde-esc:#246924; --fundo:#e8f0e8; --paper:#f4f9f4; --borda:#c1d5c1;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--fundo); color:var(--verde); font-family:"Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    min-height:100vh; display:flex; flex-direction:column;
+  }
+  header{background:var(--verde); color:#fff; padding:12px 16px; font-weight:700; display:flex; align-items:center; gap:10px; box-shadow:0 3px 5px rgba(0,0,0,.15)}
+  header .tabs{margin-left:auto; display:flex; gap:8px}
+  .tabbtn{
+    background:#fff1; color:#fff; border:1px solid #ffffff55; padding:8px 12px; border-radius:8px; cursor:pointer;
+  }
+  .tabbtn.active{background:#fff; color:var(--verde); border-color:#fff}
+  main{flex:1; display:flex; flex-direction:column}
+  /* Contêiner das abas */
+  .tabcontent{display:none; padding:16px; max-width:1200px; width:100%; margin:0 auto; flex:1; align-self:stretch}
+  .tabcontent.active{display:block}
+
+  /* MAPA */
+  .map-wrap{
+    position:relative;
+    height: calc(100vh - 160px); /* garante mapa sempre visível na tela */
+    min-height:520px;
+    border-radius:10px; overflow:hidden; box-shadow:0 0 18px rgba(0,0,0,.15);
+  }
+  #mapUser{height:100%; width:100%;}
+  /* Painel lateral sobre o mapa */
+  .side-panel{
+    position:absolute; right:12px; top:12px; width:320px; max-width:85vw; background:var(--paper);
+    border-radius:10px; box-shadow:0 6px 16px rgba(0,0,0,.18); border:1px solid var(--borda);
+    display:flex; flex-direction:column; overflow:hidden; z-index:500; /* acima dos controles padrão */
+  }
+  .side-panel header{
+    display:flex; align-items:center; justify-content:space-between; padding:10px 12px;
+    background:var(--verde); color:#fff; border-bottom:1px solid #00000022; box-shadow:none; border-radius:0
+  }
+  .side-panel .body{padding:10px 12px; display:flex; flex-direction:column; gap:8px}
+  .search-row{display:flex; gap:6px}
+  .search-row input{flex:1; padding:8px 10px; border:1px solid var(--borda); border-radius:8px; background:#fff}
+  .btn{
+    background:var(--verde); color:#fff; border:none; padding:8px 12px; border-radius:8px; cursor:pointer;
+  }
+  .btn:hover{background:var(--verde-esc)}
+  .btn.ghost{background:#fff; color:var(--verde); border:1px solid var(--verde)}
+  .points-list{max-height:260px; overflow:auto; border:1px dashed var(--borda); border-radius:8px; background:#fff}
+  .points-list ul{list-style:none; margin:0; padding:6px}
+  .points-list li{padding:8px; border-bottom:1px solid #f1f1f1; cursor:pointer}
+  .points-list li:last-child{border-bottom:none}
+  .points-list li:hover{background:#f6fff6}
+  .pill{display:inline-block; font-size:.8rem; padding:2px 8px; border-radius:999px; border:1px solid var(--borda); color:#285228}
+  .info-bar{
+    margin-top:10px; background:var(--paper); padding:10px 12px; border-radius:8px;
+    box-shadow:inset 0 0 8px var(--borda); font-weight:600
+  }
+
+  /* Marcador usuário */
+  .pulse-marker{width:18px; height:18px; background:var(--verde); border-radius:50%; position:relative; box-shadow:0 0 8px 2px var(--verde); animation:pulse 2s infinite; border:3px solid #fff}
+  @keyframes pulse{0%{box-shadow:0 0 8px 2px var(--verde)}50%{box-shadow:0 0 15px 6px rgba(47,122,47,.53)}100%{box-shadow:0 0 8px 2px var(--verde)}}
+
+  /* ADMIN */
+  .card{background:#fff; border:1px solid var(--borda); border-radius:10px; padding:16px; box-shadow:0 4px 12px rgba(0,0,0,.08)}
+  .grid{display:grid; gap:12px}
+  .grid.cols-2{grid-template-columns:1fr 1fr}
+  .grid.cols-3{grid-template-columns:1fr 1fr 1fr}
+  label{font-weight:600; font-size:.92rem}
+  input[type="text"], input[type="number"], textarea{
+    width:100%; padding:10px; border:1px solid var(--borda); border-radius:8px; background:#fff;
+  }
+  table{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--borda); border-radius:10px; overflow:hidden}
+  thead{background:var(--paper)}
+  th, td{padding:10px; border-bottom:1px solid #eee; text-align:left; vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .actions{display:flex; gap:6px; flex-wrap:wrap}
+  .leaflet-routing-container{max-height:40%; overflow:auto} /* painel de instruções mais compacto */
+  @media (max-width:768px){
+    .grid.cols-2,.grid.cols-3{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <span>♻️</span> Coleta Sustentável
+  <div class="tabs">
+    <button class="tabbtn active" data-tab="mapa">Mapa</button>
+    <button class="tabbtn" data-tab="admin">Admin</button>
+  </div>
+</header>
+
+<main>
+  <!-- Aba MAPA -->
+  <section id="tab-mapa" class="tabcontent active">
+    <div class="map-wrap">
+      <div id="mapUser" role="region" aria-label="Mapa de pontos de coleta"></div>
+
+      <!-- Painel lateral sobreposto -->
+      <aside class="side-panel" aria-label="Lista e ações rápidas">
+        <header>
+          <span>Pontos de Coleta</span>
+          <button id="togglePanel" class="btn ghost" title="Recolher/Expandir">▢</button>
+        </header>
+        <div class="body" id="panelBody">
+          <div class="search-row">
+            <input id="txtBusca" type="text" placeholder="Buscar por nome/bairro..." />
+            <button id="btnFindNearest" class="btn" title="Mais próximo">📍</button>
+          </div>
+
+          <div class="actions" style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="btnCenterMap" class="btn">🌍 Centralizar</button>
+            <button id="btnClearRoute" class="btn ghost">🧽 Limpar rota</button>
+            <span class="pill" id="contadorPontos">0 pontos</span>
+          </div>
+
+          <div class="points-list" id="pointsList"><ul></ul></div>
+
+          <div class="info-bar" id="info">Localização e modo de transporte: --</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Aba ADMIN -->
+  <section id="tab-admin" class="tabcontent">
+    <div class="grid cols-2">
+      <div class="card">
+        <h3>Novo ponto / Editar</h3>
+        <div class="grid cols-2">
+          <div>
+            <label for="nome">Nome</label>
+            <input id="nome" type="text" placeholder="Ex.: Ponto X — Praça Y" />
+          </div>
+          <div>
+            <label for="visivel">Visível no mapa?</label>
+            <select id="visivel">
+              <option value="true">Sim</option>
+              <option value="false">Não</option>
+            </select>
+          </div>
+          <div>
+            <label for="lat">Latitude</label>
+            <input id="lat" type="number" step="0.000001" placeholder="-5.794500" />
+          </div>
+          <div>
+            <label for="lng">Longitude</label>
+            <input id="lng" type="number" step="0.000001" placeholder="-35.211000" />
+          </div>
+          <div class="grid cols-1" style="grid-column:1/-1">
+            <label for="descricao">Descrição (opcional)</label>
+            <textarea id="descricao" rows="3" placeholder="Observações, horário, materiais aceitos..."></textarea>
+          </div>
+        </div>
+        <div class="actions" style="margin-top:12px">
+          <button id="btnSalvar" class="btn">💾 Salvar</button>
+          <button id="btnLimpar" class="btn ghost">↺ Limpar</button>
+          <input type="hidden" id="editIndex" value="-1" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Importar / Exportar</h3>
+        <div class="grid cols-1">
+          <textarea id="jsonArea" rows="10" placeholder='Cole aqui o JSON de pontos [{"nome":"...","lat":...,"lng":...,"visivel":true,"descricao":""}]'></textarea>
+          <div class="actions">
+            <button id="btnImportar" class="btn">⬆️ Importar JSON</button>
+            <button id="btnExportar" class="btn ghost">⬇️ Exportar JSON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:16px" class="card">
+      <h3>Pontos cadastrados</h3>
+      <div style="overflow:auto">
+        <table id="tblPontos">
+          <thead>
+            <tr>
+              <th>#</th><th>Nome</th><th>Lat</th><th>Lng</th><th>Visível</th><th>Descrição</th><th>Ações</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Leaflet Routing Machine -->
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
+
+<script>
+/* =================== PERSISTÊNCIA =================== */
+const LS_KEY = 'pontosColetaV1';
+function loadPoints(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw){ 
+      const seed = [
+        { lat:-5.7945, lng:-35.2110, nome:"Ponto A — Praça dos Patins", visivel:true, descricao:"Resíduos secos" },
+        { lat:-5.8135, lng:-35.2000, nome:"Ponto B — Parque das Dunas", visivel:true, descricao:"Pilhas e baterias" },
+        { lat:-5.8000, lng:-35.2100, nome:"Ponto C — Praia do Meio", visivel:true, descricao:"Eletrônicos" },
+        { lat:-5.8050, lng:-35.1950, nome:"Ponto D — Centro de Natal", visivel:true, descricao:"Óleo de cozinha" }
+      ];
+      localStorage.setItem(LS_KEY, JSON.stringify(seed));
+      return seed;
+    }
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  }catch(e){ console.warn('Erro ao carregar pontos:', e); return []; }
+}
+function savePoints(arr){
+  localStorage.setItem(LS_KEY, JSON.stringify(arr));
+}
+
+/* =================== ESTADO GLOBAL =================== */
+let pontosColeta = loadPoints();
+let mapUser, userMarker=null, accuracyCircle=null, currentPosition=null;
+let coletaLayer = L.layerGroup(); // todos os marcadores
+let routingControl = null;
+
+/* =================== MAPA =================== */
+function initMap(){
+  mapUser = L.map('mapUser');
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'Leaflet | © OpenStreetMap contributors'
+  }).addTo(mapUser);
+
+  coletaLayer.addTo(mapUser);
+
+  // ícone usuário
+  const userIcon = L.divIcon({ className:'pulse-marker', iconSize:[24,24], iconAnchor:[12,12] });
+
+  // Geolocalização
+  if(navigator.geolocation){
+    navigator.geolocation.watchPosition(pos=>{
+      const {latitude:lat, longitude:lng, accuracy, speed} = pos.coords;
+      currentPosition = [lat, lng];
+
+      if(!userMarker){
+        userMarker = L.marker(currentPosition, {icon:userIcon, title:"Você está aqui"}).addTo(mapUser);
+        accuracyCircle = L.circle(currentPosition, { radius: accuracy, color:'rgba(47,122,47,.6)', fillColor:'rgba(47,122,47,.25)', fillOpacity:.25 }).addTo(mapUser);
+        // primeira centralização após montar marcadores
+        refreshMarkers(true);
+      }else{
+        userMarker.setLatLng(currentPosition);
+        accuracyCircle.setLatLng(currentPosition);
+        accuracyCircle.setRadius(accuracy);
+      }
+
+      const tr = reconhecerTransporte(speed);
+      document.getElementById('info').innerHTML = `${tr.icone} Localização: <strong>${lat.toFixed(5)}, ${lng.toFixed(5)}</strong> | Modo: <strong>${tr.texto}</strong>`;
+    }, err=>{
+      document.getElementById('info').innerHTML = `⚠️ Geolocalização indisponível: <strong>${err.message}</strong>`;
+      refreshMarkers(true);
+    }, {enableHighAccuracy:true, maximumAge:2000, timeout:10000});
+  }else{
+    alert('Geolocalização não é suportada neste navegador.');
+    refreshMarkers(true);
+  }
+}
+
+function reconhecerTransporte(vel){
+  if(!Number.isFinite(vel) || vel<=0) return {texto:'Parado', icone:'⏸️'};
+  const kmh = vel*3.6;
+  if(kmh<7) return {texto:'Caminhando', icone:'🚶'};
+  if(kmh<50) return {texto:'De moto', icone:'🏍️'};
+  return {texto:'De carro', icone:'🚗'};
+}
+
+function clearRoute(){
+  if(routingControl){ mapUser.removeControl(routingControl); routingControl=null; }
+}
+
+function startRouteTo(dest, profileSel){
+  if(!currentPosition){ alert('Sua localização ainda não foi detectada.'); return; }
+  clearRoute();
+
+  // OSRM perfis verdadeiros: driving | walking | cycling
+  const profile = (profileSel==='foot') ? 'walking' : (profileSel==='bike' ? 'cycling' : 'driving');
+
+  routingControl = L.Routing.control({
+    waypoints:[ L.latLng(currentPosition[0], currentPosition[1]), L.latLng(dest.lat, dest.lng) ],
+    router: L.Routing.osrmv1({ serviceUrl:'https://router.project-osrm.org/route/v1', profile }),
+    lineOptions:{ addWaypoints:false },
+    addWaypoints:false, routeWhileDragging:false, draggableWaypoints:false, fitSelectedRoutes:true, show:true
+  }).on('routesfound', e=>{
+    const r=e.routes[0], km=(r.summary.totalDistance/1000).toFixed(2), min=Math.round(r.summary.totalTime/60);
+    document.getElementById('info').innerHTML = `🧭 Rota até <strong>${dest.nome}</strong> • Distância: <strong>${km} km</strong> • Estimado: <strong>${min} min</strong>`;
+  }).on('routingerror', ()=>{
+    alert('Não foi possível traçar a rota. Tente outro modo ou abra no Google Maps/Waze.');
+  }).addTo(mapUser);
+}
+
+function externalLinks(origin, dest){
+  const gm = `https://www.google.com/maps/dir/?api=1&origin=${origin[0]},${origin[1]}&destination=${dest.lat},${dest.lng}&travelmode=driving`;
+  const waze = `https://waze.com/ul?ll=${dest.lat},${dest.lng}&navigate=yes`;
+  return {gm, waze};
+}
+
+/* ============ MARCADORES + LISTA SOBRE O MAPA ============ */
+function refreshMarkers(fit=false){
+  coletaLayer.clearLayers();
+  const ul = document.querySelector('#pointsList ul');
+  ul.innerHTML = '';
+  const bounds = L.latLngBounds([]);
+
+  const visiveis = pontosColeta.filter(p=>p.visivel);
+  document.getElementById('contadorPontos').textContent = `${visiveis.length} ponto${visiveis.length!==1?'s':''}`;
+
+  visiveis.forEach((ponto, idx)=>{
+    const m = L.marker([ponto.lat, ponto.lng], {title:ponto.nome})
+      .addTo(coletaLayer)
+      .bindPopup(()=> popupHtml(ponto, idx));
+    m.on('popupopen', ()=>{
+      const rotaBtn = document.getElementById(`rota-${idx}`);
+      const modeSel = document.getElementById(`modo-${idx}`);
+      if(rotaBtn && modeSel){
+        rotaBtn.addEventListener('click', ()=> startRouteTo(ponto, modeSel.value));
+      }
+    });
+    bounds.extend([ponto.lat, ponto.lng]);
+
+    // lista lateral
+    const li = document.createElement('li');
+    li.innerHTML = `<strong>${ponto.nome}</strong><br><small>${ponto.lat.toFixed(5)}, ${ponto.lng.toFixed(5)}</small>${ponto.descricao?`<br><small>${ponto.descricao}</small>`:''}`;
+    li.addEventListener('click', ()=>{
+      clearRoute();
+      mapUser.setView([ponto.lat, ponto.lng], 17);
+      m.openPopup();
+    });
+    ul.appendChild(li);
+  });
+
+  // Ajusta visão
+  if(bounds.isValid()){
+    if(currentPosition){ bounds.extend(currentPosition); }
+    mapUser.fitBounds(bounds.pad(0.2));
+  }else{
+    // fallback: Natal
+    mapUser.setView([-5.81,-35.21], 13);
+  }
+}
+
+function popupHtml(ponto, idx){
+  const hasOrigin = !!currentPosition;
+  const links = hasOrigin ? externalLinks(currentPosition, ponto) : null;
+  return `
+    <div>
+      <strong>${ponto.nome}</strong><br/>
+      <small>${ponto.lat.toFixed(5)}, ${ponto.lng.toFixed(5)}</small>
+      ${ponto.descricao?`<div style="margin-top:6px">${ponto.descricao}</div>`:''}
+      <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap; align-items:center">
+        <label for="modo-${idx}" style="font-size:.9rem;">Modo:</label>
+        <select id="modo-${idx}" aria-label="Modo de rota">
+          <option value="car">🚗 Carro</option>
+          <option value="foot">🚶 A pé</option>
+          <option value="bike">🚲 Bicicleta</option>
+        </select>
+        <button id="rota-${idx}" class="btn" style="padding:6px 10px">Iniciar rota</button>
+        ${hasOrigin?`<a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="${links.gm}">🗺️ Google</a>`:''}
+        ${hasOrigin?`<a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="${links.waze}">🚘 Waze</a>`:''}
+      </div>
+    </div>
+  `;
+}
+
+/* =================== INTERAÇÕES MAPA =================== */
+document.addEventListener('click', (e)=>{
+  // abas
+  if(e.target.classList.contains('tabbtn')){
+    document.querySelectorAll('.tabbtn').forEach(b=>b.classList.remove('active'));
+    e.target.classList.add('active');
+    const tab = e.target.dataset.tab;
+    document.querySelectorAll('.tabcontent').forEach(s=>s.classList.remove('active'));
+    document.getElementById(`tab-${tab}`).classList.add('active');
+    // Importante: corrigir tamanho do Leaflet quando a aba de mapa é (re)exibida
+    if(tab==='mapa' && mapUser){
+      setTimeout(()=> mapUser.invalidateSize(), 150);
+    }
+  }
+});
+
+document.getElementById('btnFindNearest').addEventListener('click', ()=>{
+  if(!currentPosition){ alert('Localização ainda não detectada.'); return; }
+  let md = Infinity, best=null;
+  pontosColeta.filter(p=>p.visivel).forEach(p=>{
+    const d = L.latLng(currentPosition).distanceTo([p.lat,p.lng]);
+    if(d<md){ md=d; best=p; }
+  });
+  if(best){
+    const distKm = (md/1000).toFixed(2);
+    document.getElementById('info').innerHTML = `📍 Mais próximo: <strong>${best.nome}</strong> — <strong>${distKm} km</strong>. Abra o pop-up e clique em “Iniciar rota”.`;
+    mapUser.fitBounds(L.latLngBounds([currentPosition,[best.lat,best.lng]]), {padding:[60,60]});
+    // abrir popup do best
+    // procura o marcador correspondente
+    coletaLayer.eachLayer(layer=>{
+      if(layer.getLatLng && layer.getLatLng().lat===best.lat && layer.getLatLng().lng===best.lng){
+        layer.openPopup();
+      }
+    });
+  }
+});
+
+document.getElementById('btnCenterMap').addEventListener('click', ()=>{
+  if(currentPosition){ mapUser.setView(currentPosition, 16); }
+});
+document.getElementById('btnClearRoute').addEventListener('click', clearRoute);
+
+// Busca na lista
+document.getElementById('txtBusca').addEventListener('input', (e)=>{
+  const term = e.target.value.toLowerCase();
+  const lis = [...document.querySelectorAll('#pointsList li')];
+  lis.forEach(li=>{
+    li.style.display = li.textContent.toLowerCase().includes(term) ? '' : 'none';
+  });
+});
+
+// Recolher painel lateral
+document.getElementById('togglePanel').addEventListener('click', ()=>{
+  const body = document.getElementById('panelBody');
+  const hidden = body.style.display === 'none';
+  body.style.display = hidden ? '' : 'none';
+});
+
+/* =================== ADMIN (CRUD) =================== */
+function renderAdminTable(){
+  const tb = document.querySelector('#tblPontos tbody');
+  tb.innerHTML = '';
+  pontosColeta.forEach((p,i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${i+1}</td>
+      <td>${p.nome}</td>
+      <td>${p.lat}</td>
+      <td>${p.lng}</td>
+      <td>${p.visivel ? 'Sim' : 'Não'}</td>
+      <td>${p.descricao? p.descricao : '-'}</td>
+      <td class="actions">
+        <button class="btn" data-act="edit" data-i="${i}">✏️</button>
+        <button class="btn ghost" data-act="toggle" data-i="${i}">${p.visivel?'Ocultar':'Mostrar'}</button>
+        <button class="btn" style="background:#b53030" data-act="del" data-i="${i}">🗑️</button>
+      </td>
+    `;
+    tb.appendChild(tr);
+  });
+}
+renderAdminTable();
+
+document.getElementById('btnSalvar').addEventListener('click', ()=>{
+  const idx = +document.getElementById('editIndex').value;
+  const nome = document.getElementById('nome').value.trim();
+  const lat  = parseFloat(document.getElementById('lat').value);
+  const lng  = parseFloat(document.getElementById('lng').value);
+  const visivel = document.getElementById('visivel').value==='true';
+  const descricao = document.getElementById('descricao').value.trim();
+
+  if(!nome || !Number.isFinite(lat) || !Number.isFinite(lng)){
+    alert('Preencha nome, latitude e longitude válidos.');
+    return;
+  }
+
+  const novo = {nome, lat, lng, visivel, descricao};
+  if(idx>=0){
+    pontosColeta[idx] = novo;
+  }else{
+    pontosColeta.push(novo);
+  }
+  savePoints(pontosColeta);
+  renderAdminTable();
+  refreshMarkers(true);
+  document.getElementById('btnLimpar').click();
+  alert('Ponto salvo com sucesso!');
+});
+
+document.getElementById('btnLimpar').addEventListener('click', ()=>{
+  document.getElementById('editIndex').value = -1;
+  document.getElementById('nome').value = '';
+  document.getElementById('lat').value = '';
+  document.getElementById('lng').value = '';
+  document.getElementById('visivel').value = 'true';
+  document.getElementById('descricao').value = '';
+});
+
+document.getElementById('tblPontos').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button'); if(!btn) return;
+  const i = +btn.dataset.i;
+  const act = btn.dataset.act;
+  if(act==='edit'){
+    const p = pontosColeta[i];
+    document.getElementById('editIndex').value = i;
+    document.getElementById('nome').value = p.nome;
+    document.getElementById('lat').value = p.lat;
+    document.getElementById('lng').value = p.lng;
+    document.getElementById('visivel').value = p.visivel ? 'true':'false';
+    document.getElementById('descricao').value = p.descricao || '';
+    // muda para aba admin se já não estiver
+    document.querySelector('.tabbtn[data-tab="admin"]').click();
+  }else if(act==='toggle'){
+    pontosColeta[i].visivel = !pontosColeta[i].visivel;
+    savePoints(pontosColeta); renderAdminTable(); refreshMarkers();
+  }else if(act==='del'){
+    if(confirm('Remover este ponto?')){
+      pontosColeta.splice(i,1);
+      savePoints(pontosColeta); renderAdminTable(); refreshMarkers();
+    }
+  }
+});
+
+document.getElementById('btnImportar').addEventListener('click', ()=>{
+  try{
+    const parsed = JSON.parse(document.getElementById('jsonArea').value);
+    if(!Array.isArray(parsed)) throw new Error('JSON precisa ser um array');
+    // valida mínimo
+    parsed.forEach(p=>{
+      if(typeof p.nome!=='string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)){
+        throw new Error('Cada item deve ter {nome, lat, lng}');
+      }
+      if(typeof p.visivel!=='boolean') p.visivel=true;
+      if(typeof p.descricao!=='string') p.descricao='';
+    });
+    pontosColeta = parsed;
+    savePoints(pontosColeta);
+    renderAdminTable();
+    refreshMarkers(true);
+    alert('Importado com sucesso!');
+  }catch(err){
+    alert('Falha ao importar: '+err.message);
+  }
+});
+
+document.getElementById('btnExportar').addEventListener('click', ()=>{
+  document.getElementById('jsonArea').value = JSON.stringify(pontosColeta, null, 2);
+  alert('JSON exportado para a área de texto.');
+});
+
+/* =================== INICIALIZAÇÃO =================== */
+initMap();
+refreshMarkers(true);
+
+// Corrige “map bug” se a janela mudar de tamanho
+window.addEventListener('resize', ()=> mapUser && mapUser.invalidateSize());
+</script>
+</body>
+</html>
